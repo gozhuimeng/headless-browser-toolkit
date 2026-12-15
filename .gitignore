@@ -1,0 +1,17 @@
+# Dependencies (install with `npm install`)
+node_modules/
+
+# Local OpenCode project skill copy (generated / project-local)
+.opencode/
+
+# Original planning document (not part of the published skill)
+PLAN.md
+
+# Local artifacts and logs
+.artifacts/
+*.log
+npm-debug.log*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+{
+  "name": "headless-browser-toolkit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless Chromium tools for page verification and userscript testing (opencode skill).",
+  "type": "module",
+  "scripts": {
+    "self-check": "node tests/smoke.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.66.0"
+  }
+}

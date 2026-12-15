@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Strict style-src: inline <style> elements and style="" attributes are blocked.
+     Serve this file over http://127.0.0.1 (via --fixture), not file://, so 'self' semantics are realistic.
+     Keep this page free of inline styles so CSP violations only come from the code under test. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; style-src 'self'">
+<title>CSP fixture</title>
+</head>
+<body>
+  <h1>CSP fixture</h1>
+  <p>style-src 'self' blocks inline &lt;style&gt; elements and style attributes. Use this page to verify constructed stylesheets and the GM_addStyle fallback path.</p>
+  <button id="csp-btn" type="button">CSP Button</button>
+</body>
+</html>
