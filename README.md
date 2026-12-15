@@ -2,7 +2,9 @@
 
 一个面向 WSL / Linux 的**无头 Chromium 工具包**，同时是 [OpenCode](https://opencode.ai/) skill：用于验证网页与油猴（userscript）脚本，无需桌面浏览器或图形界面。
 
-自带独立 Playwright 依赖，自动复用用户级 Chromium 缓存，支持通过截图、DOM/样式探测、控制台与网络错误摘要、GM API 模拟、CSP 降级、Shadow DOM 与触摸手势完成验证，并把产物提供给手机等远程设备查看。
+仓库地址：<https://github.com/gozhuimeng/headless-browser-toolkit>
+
+自带独立 Playwright 依赖，自动复用用户级 Chromium 缓存，支持截图、DOM/样式探测、控制台与网络错误摘要、GM API 模拟、CSP 降级、Shadow DOM 与触摸手势验证，并可将产物提供给手机等远程设备查看。
 
 ## 功能概览
 
@@ -10,7 +12,7 @@
 - **页面探测**：执行 JS 求值，收集 `pageerror`、console error/warning、失败请求、HTTP 4xx/5xx 摘要与基础布局指标。
 - **油猴脚本测试**：本地 HTTP 夹具服务、`GM_*` API shim（存储、剪贴板、菜单命令、样式注入）、`document-idle` / `document-start` 注入、CSP 降级路径、菜单触发与状态断言。
 - **移动端触摸**：`hasTouch` 视口、轻点、基于 CDP 的分步触摸拖动（滑动页面/容器）。
-- **产物服务**：内置静态文件服务（目录列表、Range 支持），方便远程设备查看截图、Trace、视频与 JSON。
+- **产物服务**：内置静态文件服务（目录列表、Range 支持），方便远程设备查看截图、Trace zip、录屏视频与 JSON 产物。
 - **环境自检**：检查 Node、Playwright、缓存浏览器、中文字体，并给出安装命令。
 - **可复用库**：项目自己的测试可直接 `import` `scripts/lib.mjs` 扩展复杂断言。
 
@@ -21,6 +23,7 @@
 ├── SKILL.md                  # OpenCode skill 入口与使用说明
 ├── README.md
 ├── LICENSE                   # MIT
+├── .gitignore
 ├── package.json              # 独立依赖（playwright ^1.66.0）
 ├── package-lock.json
 ├── scripts/
@@ -41,15 +44,15 @@
 
 ## 环境要求
 
-- Node.js 18+（推荐 20+）
-- 无需业务项目安装 Playwright；本仓库自带 `package.json`
+- **Node.js 20+**（Playwright 1.66 要求 `node >= 20`，推荐使用当前 LTS）
+- 无需在业务项目中安装 Playwright；本仓库有独立的 `package.json`
 - Chromium 由 Playwright 下载到用户级缓存 `~/.cache/ms-playwright/`（或 `PLAYWRIGHT_BROWSERS_PATH` 指定目录），不进入项目目录
-- 中文字体建议：`sudo apt-get install -y fonts-noto-cjk`（避免截图出现方块字）
+- 中文字体建议安装：`sudo apt-get install -y fonts-noto-cjk`（避免截图出现方块字）
 
 ## 安装
 
 ```bash
-git clone <你的仓库地址> headless-browser-toolkit
+git clone https://github.com/gozhuimeng/headless-browser-toolkit.git
 cd headless-browser-toolkit
 npm install
 ```
@@ -73,28 +76,52 @@ npx playwright install-deps chromium
 node scripts/check-env.mjs
 ```
 
+已有 Chromium 缓存时无需重复下载；脚本会自动探测并复用缓存中的 headless shell / Chromium。
+
 ## 作为 OpenCode Skill 使用
 
-将本仓库放入 OpenCode 的 skill 目录即可被自动发现（目录名即 skill ID，建议为 `headless-browser-toolkit`）：
+将本仓库放入 OpenCode 的 skill 目录即可被自动发现。目录名即 skill ID，建议固定为 `headless-browser-toolkit`。
+
+### 全局使用（所有项目可用）
 
 ```bash
-# 全局（所有项目可用）
-git clone <你的仓库地址> ~/.config/opencode/skills/headless-browser-toolkit
+mkdir -p ~/.config/opencode/skills
+git clone https://github.com/gozhuimeng/headless-browser-toolkit.git \
+  ~/.config/opencode/skills/headless-browser-toolkit
 
-# 或项目内（仅当前项目可用）
-git clone <你的仓库地址> .opencode/skills/headless-browser-toolkit
+cd ~/.config/opencode/skills/headless-browser-toolkit
+npm install
+npx playwright install chromium --only-shell   # 如果缓存中还没有浏览器
 ```
 
-然后在该目录执行 `npm install`（如未安装依赖）并按需安装浏览器。`SKILL.md` 是给模型阅读的使用入口，包含决策流程、命令速查、输出约定和复用示例。
+### 项目内使用（仅当前项目可用）
+
+```bash
+mkdir -p .opencode/skills
+git clone https://github.com/gozhuimeng/headless-browser-toolkit.git \
+  .opencode/skills/headless-browser-toolkit
+
+cd .opencode/skills/headless-browser-toolkit
+npm install
+npx playwright install chromium --only-shell   # 如果缓存中还没有浏览器
+```
+
+安装后 OpenCode 会加载 `SKILL.md` 作为该 skill 的使用入口，其中包含决策流程、命令速查、输出约定和库复用示例。更新 skill：
+
+```bash
+cd ~/.config/opencode/skills/headless-browser-toolkit   # 或项目内对应路径
+git pull
+npm install
+```
 
 ## 快速上手
 
-以下命令在仓库（或 skill）目录执行。
+以下命令在仓库（或 skill）目录执行；每个脚本都支持 `--help` 查看完整参数。
 
 ### 1. 截图与页面指标
 
 ```bash
-# 本地 HTML 全页截图（移动端视口）
+# 本地 HTML 全页截图（移动端视口，将 ./demo.html 换成实际文件）
 node scripts/shot.mjs ./demo.html --viewport mobile --full-page --out /tmp/demo-shot
 
 # URL 元素截图（JPEG）+ 等待选择器 + 求值
@@ -110,7 +137,7 @@ node scripts/probe.mjs http://127.0.0.1:5173/ --wait-for "#app" \
   --screenshot
 ```
 
-输出包含 `value`、`metrics` 与 `diagnostics`（`pageErrors`、`consoleErrors`、`consoleWarnings`、`failedRequests`、`httpErrors`）；大结果自动截断并写入 `value.json`。
+输出包含 `value`、`metrics` 与 `diagnostics`（`pageErrors`、`consoleErrors`、`consoleWarnings`、`failedRequests`、`httpErrors`）；大结果会自动截断并写入 `value.json`。
 
 ### 3. 测试油猴脚本
 
@@ -125,6 +152,7 @@ node scripts/userscript-check.mjs \
 CSP 降级与触摸手势：
 
 ```bash
+# 严格 CSP 夹具可复制 templates/fixture-csp.html 到你的 fixtures 目录
 node scripts/userscript-check.mjs --script ./dist/my.user.js \
   --fixture ./tests/fixtures --page /csp.html --csp-fallback \
   --wait-for ".my-ui" --screenshot
@@ -138,9 +166,10 @@ node scripts/userscript-check.mjs --script ./dist/my.user.js \
 
 ```bash
 node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --host 0.0.0.0
+# 仅本机查看时使用：--host 127.0.0.1
 ```
 
-启动后输出本地与局域网 URL，其他设备可浏览目录、查看截图与视频（支持 Range）。产物可能包含页面文本、带 token 的 URL 与截图，仅在可信网络使用。
+启动后输出本地与局域网 URL，其他设备可浏览产物目录、查看截图与视频（支持 Range）。产物可能包含页面文本、带 token 的 URL 与截图，仅在可信网络使用，不要暴露到公网。
 
 ## 输出与约定
 
@@ -163,9 +192,12 @@ npm run self-check
 
 ## 文档
 
-- [`SKILL.md`](./SKILL.md)：skill 入口（何时使用、决策流程、命令速查、库复用示例、输出约定）
-- [`references/recipes.md`](./references/recipes.md)：登录态、网络 mock、Trace/录屏、时钟控制、下载上传、CDP 连接、油猴测试细节等配方
-- [`references/limitations.md`](./references/limitations.md)：无头环境限制、真机差异与常见误判
+| 文件 | 内容 |
+| --- | --- |
+| [`SKILL.md`](./SKILL.md) | skill 入口：何时使用、决策流程、命令速查、库复用示例、输出约定 |
+| [`references/recipes.md`](./references/recipes.md) | 配方：登录态、网络 mock、Trace/录屏、时钟控制、下载上传、CDP 连接、油猴测试细节 |
+| [`references/limitations.md`](./references/limitations.md) | 无头环境限制、真机差异与常见误判 |
+| [`templates/fixture-csp.html`](./templates/fixture-csp.html) | 严格 CSP 测试夹具模板 |
 
 ## 限制
 
