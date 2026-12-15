@@ -394,6 +394,8 @@ try {
     assert.equal(missingExpr.json.code, 'EUSAGE');
     const missingClip = await runCliFails('shot.mjs', [path.join(fixtureDir, 'index.html'), '--clip'], 2);
     assert.equal(missingClip.json.code, 'EUSAGE');
+    const zeroViewport = await runCliFails('shot.mjs', [path.join(fixtureDir, 'index.html'), '--viewport', '0x0'], 2);
+    assert.equal(zeroViewport.json.code, 'EUSAGE');
 
     const kicked = await runCliFails('shot.mjs', [
       path.join(fixtureDir, 'index.html'),
@@ -403,6 +405,18 @@ try {
     ], 124, 10000);
     assert.equal(kicked.json.code, 'ETIMEOUT');
     assert.equal(kicked.json.ok, false);
+
+    // Watchdog timeout with default artifacts must not leave an empty run directory.
+    const defaultRoot = path.join(os.tmpdir(), 'headless-browser-toolkit');
+    const listDefault = () => (fs.existsSync(defaultRoot) ? fs.readdirSync(defaultRoot).sort() : []);
+    const before = listDefault();
+    const kickedDefault = await runCliFails('shot.mjs', [
+      path.join(fixtureDir, 'index.html'),
+      '--wait-ms', '5000',
+      '--timeout', '1500',
+    ], 124, 10000);
+    assert.equal(kickedDefault.json.code, 'ETIMEOUT');
+    assert.deepEqual(listDefault(), before);
   });
 
   await test('lib: default artifacts go under /tmp/headless-browser-toolkit and can be cleaned up', async () => {

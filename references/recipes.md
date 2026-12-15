@@ -220,6 +220,7 @@ await touchDrag(page, { from: { x: 200, y: 560 }, to: { x: 200, y: 380 }, steps:
 ```
 
 - `touchDrag` 通过 CDP `Input.dispatchTouchEvent` 分步 `touchStart`/`touchMove`/`touchEnd`，默认每步 12ms、松手前停顿 120ms（避免惯性滚动）。
+- 跨页导航或大面积 DOM 切换后立即合成触摸（`--tap` / `touchTap`）可能丢失首次点击；先等待目标可见或加 50–150ms settle（如 `--settle-ms 100`）。
 - 内部滚动容器测试：先把容器滚到底/目标元素滚入可见区，或用元素可见区域中心点击；
   目标只露一小条时 `boundingBox()` 中心可能点到外部元素。
 - 合成触摸没有真实物理特性；长按菜单、软键盘顶起视口、刘海/安全区仍需真机验证。

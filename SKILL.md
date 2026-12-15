@@ -207,6 +207,7 @@ await server.close();
 - 每个用例用独立 `context` 隔离存储；结束务必 `await context.close(); await browser.close();`（每实例约 200–400MB 内存）。
 - 优先显式等待（`--wait-for` / `--wait-fn` / `locator.waitFor`），避免固定 `waitForTimeout`；手势步骤间可有 10–120ms 停顿。
 - 触摸必须 `hasTouch: true`（`--viewport mobile` 或 `--touch`/`--tap`/`--touch-drag` 会自动开启）；拖动用 CDP，松手前 120ms 停顿可避免惯性滚动。
+- 跨页导航或大面积 DOM 切换后立即合成触摸（`--tap` / `touchTap`）可能丢失首次点击；先等待目标可见，或加 50–150ms 的 settle / `--settle-ms`。
 - open shadow root 可被 Playwright 定位器穿透；**closed shadow root 不可穿透**，测试时由被测脚本提供 opt-in 调试钩子（如 html 属性）切换为 open，正式环境保持 closed。
 - 定位器严格模式可能匹配隐藏的兜底弹窗按钮；测试选择器限定到操作区。
 - 行内元素跨行时 `boundingBox()` 是并集；点击测试用 `getClientRects()` 的单行矩形。

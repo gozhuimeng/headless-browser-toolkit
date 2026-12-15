@@ -18,6 +18,10 @@ export async function loadPlaywright() {
 export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ARTIFACT_ROOT = process.env.HBT_ARTIFACT_ROOT || path.join(os.tmpdir(), 'headless-browser-toolkit');
 
+// Default artifact directories created automatically (not via explicit --out);
+// cleaned up on failure and before watchdog exit if still empty.
+const autoCreatedDirs = new Set();
+
 export const VIEWPORT_PRESETS = {
   mobile: {
     viewport: { width: 390, height: 844 },
@@ -126,6 +130,11 @@ export function printJson(obj) {
 
 export function installWatchdog(ms, label = 'command') {
   const timer = setTimeout(() => {
+    for (const dir of autoCreatedDirs) {
+      try {
+        fs.rmdirSync(dir);
+      } catch {}
+    }
     process.stdout.write(
       JSON.stringify({ ok: false, error: `${label} timed out after ${ms}ms`, code: 'ETIMEOUT' }) + '\n'
     );
@@ -160,6 +169,7 @@ export function resolveOutDir(out, { prefix = 'run' } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const dir = path.join(ARTIFACT_ROOT, `${prefix}-${stamp}-${process.pid}`);
   fs.mkdirSync(dir, { recursive: true });
+  autoCreatedDirs.add(dir);
   return dir;
 }
 
@@ -348,11 +358,22 @@ export function resolveViewport(spec, { width, height, touch, deviceScaleFactor,
     } else {
       const m = /^(\d+)x(\d+)$/i.exec(key);
       if (!m) throw new UsageError(`Invalid viewport "${spec}". Use mobile|tablet|desktop, WxH (e.g. 390x844), or --device "<name>".`);
-      opts = { viewport: { width: Number(m[1]), height: Number(m[2]) }, deviceScaleFactor: 1, hasTouch: false, isMobile: false };
+      const w = Number(m[1]);
+      const h = Number(m[2]);
+      if (w <= 0 || h <= 0) {
+        throw new UsageError(`Invalid viewport "${spec}": width and height must be positive integers.`);
+      }
+      opts = { viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: false, isMobile: false };
     }
   }
-  if (width !== undefined && width !== null) opts.viewport = { ...opts.viewport, width };
-  if (height !== undefined && height !== null) opts.viewport = { ...opts.viewport, height };
+  if (width !== undefined && width !== null) {
+    if (!Number.isInteger(width) || width <= 0) throw new UsageError('--width must be a positive integer');
+    opts.viewport = { ...opts.viewport, width };
+  }
+  if (height !== undefined && height !== null) {
+    if (!Number.isInteger(height) || height <= 0) throw new UsageError('--height must be a positive integer');
+    opts.viewport = { ...opts.viewport, height };
+  }
   if (deviceScaleFactor !== undefined && deviceScaleFactor !== null) opts.deviceScaleFactor = deviceScaleFactor;
   if (touch) {
     opts.hasTouch = true;

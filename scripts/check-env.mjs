@@ -57,7 +57,7 @@ and prints install hints as JSON. Exits 1 when Playwright or a browser is missin
   const nodeMajor = Number(process.versions.node.split('.')[0]);
   const result = {
     ok: true,
-    node: { version: process.version, supported: nodeMajor >= 18 },
+    node: { version: process.version, supported: nodeMajor >= 20 },
     platform: process.platform,
     skillDir: SKILL_DIR,
     artifactsRoot: ARTIFACT_ROOT,
