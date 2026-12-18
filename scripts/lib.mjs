@@ -16,11 +16,98 @@ export async function loadPlaywright() {
 }
 
 export const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const ARTIFACT_ROOT = process.env.HBT_ARTIFACT_ROOT || path.join(os.tmpdir(), 'headless-browser-toolkit');
+export const ARTIFACT_ROOT = path.resolve(
+  process.env.HBT_ARTIFACT_ROOT || path.join(os.tmpdir(), 'headless-browser-toolkit')
+);
 
 // Default artifact directories created automatically (not via explicit --out);
 // cleaned up on failure and before watchdog exit if still empty.
 const autoCreatedDirs = new Set();
+// Isolated Playwright temp roots and live browsers, for cleanup on timeout/launch failure.
+const playwrightTempRoots = new Set();
+const activeBrowsers = new Set();
+let watchdogTriggered = false;
+
+export function isWatchdogTriggered() {
+  return watchdogTriggered;
+}
+
+function tryRemoveTempRoot(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch {}
+  if (fs.existsSync(dir)) {
+    try {
+      fs.rmdirSync(dir);
+    } catch {}
+  }
+  if (!fs.existsSync(dir)) {
+    playwrightTempRoots.delete(dir);
+    return true;
+  }
+  return false;
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Retry deleting a Playwright temp root until handles are released.
+ * On Windows, Chromium can hold the root directory briefly after browser.close();
+ * keep the root tracked until it is actually gone so a later cleanup pass can retry.
+ */
+async function cleanupTempRoot(dir, maxMs = 2000) {
+  const deadline = Date.now() + maxMs;
+  for (;;) {
+    if (!fs.existsSync(dir)) {
+      playwrightTempRoots.delete(dir);
+      return true;
+    }
+    if (tryRemoveTempRoot(dir)) return true;
+    if (Date.now() >= deadline) return false;
+    await delay(100);
+  }
+}
+
+async function cleanupAllTempRoots(maxMs = 1000) {
+  const deadline = Date.now() + maxMs;
+  while (playwrightTempRoots.size) {
+    for (const dir of [...playwrightTempRoots]) tryRemoveTempRoot(dir);
+    if (!playwrightTempRoots.size || Date.now() >= deadline) break;
+    await delay(100);
+  }
+}
+
+function cleanupAllTempRootsSync() {
+  for (const dir of [...playwrightTempRoots]) tryRemoveTempRoot(dir);
+}
+
+process.once('exit', cleanupAllTempRootsSync);
+
+let launchEnvTail = Promise.resolve();
+
+/**
+ * Run a callback with TMPDIR/TMP/TEMP pointing at tempRoot, serialized so
+ * concurrent launches cannot race on process.env. Used only around
+ * chromium.launch() (Playwright creates its temp profile/artifacts dirs there).
+ */
+function withIsolatedTempEnv(tempRoot, fn) {
+  const run = launchEnvTail.then(async () => {
+    const keys = ['TMPDIR', 'TMP', 'TEMP'];
+    const saved = {};
+    for (const key of keys) saved[key] = process.env[key];
+    for (const key of keys) process.env[key] = tempRoot;
+    try {
+      return await fn();
+    } finally {
+      for (const key of keys) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+  launchEnvTail = run.then(() => {}, () => {});
+  return run;
+}
 
 export const VIEWPORT_PRESETS = {
   mobile: {
@@ -129,16 +216,47 @@ export function printJson(obj) {
 }
 
 export function installWatchdog(ms, label = 'command') {
-  const timer = setTimeout(() => {
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
     for (const dir of autoCreatedDirs) {
       try {
         fs.rmdirSync(dir);
       } catch {}
     }
+    cleanupAllTempRootsSync();
     process.stdout.write(
       JSON.stringify({ ok: false, error: `${label} timed out after ${ms}ms`, code: 'ETIMEOUT' }) + '\n'
     );
     process.exit(124);
+  };
+  const timer = setTimeout(() => {
+    watchdogTriggered = true;
+    // Close live browsers so Chromium releases locked profile files on Windows,
+    // retry temp-root deletion until handles are released, then exit.
+    // A hard deadline guarantees exit even if close/cleanup hangs.
+    const hardTimer = setTimeout(finish, 3500);
+    const browsers = [...activeBrowsers];
+    Promise.all(
+      browsers.map(async (browser) => {
+        try {
+          await Promise.race([
+            browser.close().catch(() => {}),
+            new Promise((resolve) => {
+              const t = setTimeout(resolve, 2500);
+              t.unref?.();
+            }),
+          ]);
+        } catch {}
+      })
+    )
+      .then(() => cleanupAllTempRoots(1000))
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(hardTimer);
+        finish();
+      });
   }, ms);
   timer.unref();
   return () => clearTimeout(timer);
@@ -184,7 +302,7 @@ export function resolveOutDir(out, { prefix = 'run' } = {}) {
     return dir;
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const dir = path.join(ARTIFACT_ROOT, `${prefix}-${stamp}-${process.pid}`);
+  const dir = path.resolve(ARTIFACT_ROOT, `${prefix}-${stamp}-${process.pid}`);
   fs.mkdirSync(dir, { recursive: true });
   autoCreatedDirs.add(dir);
   return dir;
@@ -288,11 +406,12 @@ function findFileInDir(dir, baseNames, maxDepth = 3) {
   return null;
 }
 
-function executableNamesForPlatform() {
-  const isWin = process.platform === 'win32';
+export function executableNamesForPlatform(platform = process.platform) {
+  const isWin = platform === 'win32';
   return {
-    shell: [isWin ? 'chrome-headless-shell.exe' : 'chrome-headless-shell'],
-    chromium: [isWin ? 'chrome.exe' : 'chrome', isWin ? 'chromium.exe' : 'chromium'],
+    // Older Playwright Windows builds used headless_shell.exe under chrome-win\.
+    shell: isWin ? ['chrome-headless-shell.exe', 'headless_shell.exe'] : ['chrome-headless-shell'],
+    chromium: isWin ? ['chrome.exe', 'chromium.exe'] : ['chrome', 'chromium'],
   };
 }
 
@@ -309,7 +428,7 @@ export function resolveBrowserExecutable({ executable } = {}) {
     return { executablePath: abs, kind: 'explicit', revision: null, source: 'explicit' };
   }
 
-  const names = executableNamesForPlatform();
+  const names = executableNamesForPlatform(process.platform);
   const found = [];
   for (const root of browserCacheRoots()) {
     if (!fs.existsSync(root)) continue;
@@ -347,10 +466,16 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
   if (resolved.executablePath) launchOptions.executablePath = resolved.executablePath;
   if (args && args.length) launchOptions.args = args;
 
+  // Keep Playwright's temporary profile/artifacts dirs inside a root we own,
+  // so they can be removed on launch failure and watchdog timeout.
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hbt-pw-'));
+  playwrightTempRoots.add(tempRoot);
+
   let browser;
   try {
-    browser = await chromium.launch(launchOptions);
+    browser = await withIsolatedTempEnv(tempRoot, () => chromium.launch(launchOptions));
   } catch (err) {
+    await cleanupTempRoot(tempRoot, 1000);
     const msg = errorMessage(err);
     const cacheHint = getBrowserCacheRoot();
     const hint =
@@ -361,6 +486,24 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
     wrapped.cause = err;
     throw wrapped;
   }
+
+  const originalClose = browser.close.bind(browser);
+  let cleanupPromise = null;
+  const cleanup = () => {
+    if (!cleanupPromise) {
+      activeBrowsers.delete(browser);
+      cleanupPromise = cleanupTempRoot(tempRoot, 2000);
+    }
+    return cleanupPromise;
+  };
+  browser.close = async (...closeArgs) => {
+    try {
+      return await originalClose(...closeArgs);
+    } finally {
+      await cleanup();
+    }
+  };
+  activeBrowsers.add(browser);
 
   const expectedRev = resolved.kind === 'headless-shell'
     ? pwInfo.expected.headlessShellRevision

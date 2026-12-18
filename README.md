@@ -97,7 +97,9 @@ node scripts/check-env.mjs
 
 - Windows 不需要 `playwright install-deps`，也没有 `sudo apt-get` 字体安装步骤。
 - 如果 PowerShell 执行策略拦截 `npm.ps1` / `npx.ps1`，可改用 `npm.cmd` / `npx.cmd`。
+- `npx playwright install chromium --only-shell` 在 Windows 下载约 126 MiB（解压后约 292 MB）；Playwright 可能同时清理旧版 `chromium_headless_shell-*` 缓存（Playwright 自身行为）。
 - **WSL 与 Windows 的浏览器缓存互不共享**：两个环境需各自执行 `npm install` 和 `npx playwright install chromium --only-shell`；不要把 `PLAYWRIGHT_BROWSERS_PATH` 指向包含另一种平台浏览器二进制的目录。
+- 在 Windows 项目测试代码中复用 `scripts/lib.mjs` 时，Node ESM 需使用 `file:///C:/...` 或 `pathToFileURL(...).href` 作为 import 路径（裸 `C:\...` 会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`），详见 `SKILL.md` 复用示例。
 - 下文 bash 示例中的 `\` 续行在 PowerShell 中可改为单行或使用反引号 `` ` `` 续行；`/tmp/...` 可替换为 `$env:TEMP\...` 等可写路径。
 
 ## 作为 OpenCode Skill 使用
@@ -220,7 +222,7 @@ node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --hos
 npm run self-check
 ```
 
-覆盖环境自检、截图、页面探测、GM shim 与菜单/剪贴板、CSP 降级、触摸轻点与 CDP 滑动、产物服务与 Range、错误退出码与超时、跨平台缓存路径与 Windows 字体检测等 14 项用例。
+覆盖环境自检、截图、页面探测、GM shim 与菜单/剪贴板、CSP 降级、触摸轻点与 CDP 滑动、产物服务与 Range、错误退出码与超时、跨平台缓存路径、Windows 字体检测与旧版 headless-shell 文件名、相对产物根目录解析、空缓存隔离、watchdog 超时/启动失败临时目录清理等 18 项用例。
 
 ## 文档
 

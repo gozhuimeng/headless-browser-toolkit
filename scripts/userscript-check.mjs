@@ -15,6 +15,7 @@ import {
   installGmShim,
   installWatchdog,
   isDirectRun,
+  isWatchdogTriggered,
   launchBrowser,
   packValue,
   parseCliArgs,
@@ -344,6 +345,7 @@ async function main() {
 
 if (isDirectRun(import.meta.url)) {
   main().catch((err) => {
+    if (isWatchdogTriggered()) return;
     const usage = err instanceof UsageError;
     printJson({ ok: false, error: errorMessage(err), code: usage ? 'EUSAGE' : 'EFAIL' });
     process.exitCode = usage ? 2 : 1;

@@ -44,7 +44,8 @@
 - WSL 访问 Windows 宿主服务、把端口/artifact 暴露给局域网设备，可能需要 WSL 网络模式（NAT vs mirrored）
   与 Windows 防火墙额外放行。
 - Windows 原生运行时首次监听 `0.0.0.0`（如 `serve-artifacts.mjs` 或 `show-trace --host 0.0.0.0`）可能触发 Windows 防火墙
-  放行提示；仅在可信局域网放行，不要暴露到公网。
+  放行提示；仅在可信局域网放行，不要暴露到公网。Windows 下 `Stop-Process` / `taskkill` / `SIGTERM` 为强制终止，
+  `serve-artifacts.mjs` 的优雅关闭回调只在 `Ctrl+C`（`SIGINT`/`SIGBREAK`）时执行，强制终止由系统释放端口，不留进程。
 - WSL 与 Windows 原生环境的浏览器缓存互不共享（Linux 与 Windows 二进制不同）；`playwright show-trace` / `adb` 等命令需在对应环境执行。
 - 不要把远程调试端口（9222 等）或 artifact 服务暴露到公网。
 - 本地静态服务只能监听本机或局域网；跨设备访问需用主机 IP / 端口转发，并注意防火墙。

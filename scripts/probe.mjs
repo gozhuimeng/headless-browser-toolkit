@@ -12,6 +12,7 @@ import {
   flagInt,
   flagValue,
   installWatchdog,
+  isWatchdogTriggered,
   launchBrowser,
   navigate,
   packValue,
@@ -156,6 +157,7 @@ async function main() {
 }
 
 main().catch((err) => {
+  if (isWatchdogTriggered()) return;
   const usage = err instanceof UsageError;
   printJson({ ok: false, error: errorMessage(err), code: usage ? 'EUSAGE' : 'EFAIL' });
   process.exitCode = usage ? 2 : 1;

@@ -28,7 +28,8 @@ Options:
 
 Security: artifacts may contain page text, URLs with tokens and screenshots.
 Only serve on trusted networks; do not expose this port to the public internet.
-Press Ctrl+C to stop.
+Stop: Ctrl+C triggers graceful shutdown (SIGINT; SIGBREAK on Windows).
+On Windows, Stop-Process/taskkill/SIGTERM terminate the process forcibly without running the shutdown handler.
 `;
 
 function lanUrls(port) {

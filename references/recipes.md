@@ -5,6 +5,15 @@
 `import { chromium } from 'playwright'` 换成 `import { chromium, loadPlaywright } from '<skill>/scripts/lib.mjs'`
 （playwright 从 skill 自身 `node_modules` 解析，不污染项目依赖）。
 
+**Windows 导入路径注意**：Node ESM 不接受裸 `C:\...\lib.mjs` 作为 `import` 路径（会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`），
+需使用 `file:///C:/.../scripts/lib.mjs`，或动态加载：
+
+```js
+import { pathToFileURL } from 'node:url';
+const lib = await import(pathToFileURL('C:\\path\\to\\headless-browser-toolkit\\scripts\\lib.mjs').href);
+const { launchBrowser } = lib;
+```
+
 ---
 
 ## 1. 环境自检与安装
@@ -157,6 +166,9 @@ const context = await browser.newContext({ recordVideo: { dir: 'videos/', size: 
 // context.close() 后视频落盘
 ```
 
+Windows 下 `serve-artifacts.mjs` / `show-trace` 可用 `Ctrl+C` 优雅退出；`Stop-Process` / `taskkill` / `SIGTERM` 属于强制终止，
+不会执行脚本的 `shutdown()` 回调，但端口与进程会被系统释放，无残留。
+
 查看 Trace（远程设备访问 WSL / Windows 主机端口）：
 
 ```bash
@@ -219,6 +231,8 @@ await page.evaluate(() => document.documentElement.setAttribute('data-pt-open', 
 3. `page.addScriptTag` 会把脚本执行期间探针 `<style>` 引起的 CSP 违规抛成 evaluation error，
    即使脚本已完整执行；`injectUserscriptSource` 默认仅在错误含 `Content Security Policy` 时忽略，
    然后用 `waitFor`/UI 断言确认脚本确实运行。
+   同时 Chromium 会把该探针违规记录到 `diagnostics.consoleErrors`（通常 1 条，含 `Content Security Policy` 字样）；
+   这是预期噪声，`pageErrors` 应为空，断言以 UI/样式状态与 `pageErrors` 为准。
 
 ### 触摸滚动与轻点
 
