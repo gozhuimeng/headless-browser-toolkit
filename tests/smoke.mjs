@@ -6,7 +6,8 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { startStaticServer, resolveOutDir } from '../scripts/lib.mjs';
+import { startStaticServer, resolveOutDir, getBrowserCacheRoot } from '../scripts/lib.mjs';
+import { detectCjkFonts } from '../scripts/check-env.mjs';
 
 const execFileAsync = promisify(execFile);
 const skillDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -428,6 +429,46 @@ try {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  await test('lib: browser cache root is platform-aware', async () => {
+    assert.equal(
+      getBrowserCacheRoot({ platform: 'linux', env: {}, homedir: path.join(tmp, 'home-linux') }),
+      path.join(tmp, 'home-linux', '.cache', 'ms-playwright')
+    );
+    assert.equal(
+      getBrowserCacheRoot({ platform: 'darwin', env: {}, homedir: path.join(tmp, 'home-mac') }),
+      path.join(tmp, 'home-mac', 'Library', 'Caches', 'ms-playwright')
+    );
+    const winLocal = path.join(tmp, 'win-local');
+    const winHome = path.join(tmp, 'win-home');
+    assert.equal(
+      getBrowserCacheRoot({ platform: 'win32', env: { LOCALAPPDATA: winLocal }, homedir: winHome }),
+      path.join(winLocal, 'ms-playwright')
+    );
+    assert.equal(
+      getBrowserCacheRoot({ platform: 'win32', env: { USERPROFILE: winHome }, homedir: '/ignored' }),
+      path.join(winHome, 'AppData', 'Local', 'ms-playwright')
+    );
+    assert.equal(
+      getBrowserCacheRoot({ platform: 'win32', env: { PLAYWRIGHT_BROWSERS_PATH: path.join(tmp, 'custom') }, homedir: winHome }),
+      path.join(tmp, 'custom')
+    );
+  });
+
+  await test('check-env: Windows CJK font detection branch', async () => {
+    const fakeWin = path.join(tmp, 'fake-windows');
+    const fontsDir = path.join(fakeWin, 'Fonts');
+    fs.mkdirSync(fontsDir, { recursive: true });
+    const missing = detectCjkFonts({ platform: 'win32', env: { WINDIR: fakeWin } });
+    assert.equal(missing.available, false);
+    fs.writeFileSync(path.join(fontsDir, 'msyh.ttc'), '');
+    fs.writeFileSync(path.join(fontsDir, 'simsun.ttc'), '');
+    const found = detectCjkFonts({ platform: 'win32', env: { WINDIR: fakeWin } });
+    assert.equal(found.available, true);
+    assert.ok(found.families.includes('Microsoft YaHei'));
+    assert.ok(found.families.includes('SimSun'));
+    assert.equal(found.source, fontsDir);
+  });
   success = results.every((r) => r.ok);
 } finally {
   if (serverProc) {
@@ -435,7 +476,7 @@ try {
     await new Promise((resolve) => serverProc.once('exit', resolve));
   }
   if (server) await server.close().catch(() => {});
-  if (success) fs.rmSync(tmp, { recursive: true, force: true });
+  if (success) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   else console.log(`\n  artifacts kept at: ${tmp}`);
 }
 

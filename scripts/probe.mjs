@@ -33,7 +33,7 @@ const BOOLEANS = [
 const USAGE = `Usage: node scripts/probe.mjs <url-or-file> [options]
 
 Options:
-  --out DIR               Artifact dir (default: $TMPDIR/headless-browser-toolkit/probe-<ts>-<pid>)
+  --out DIR               Artifact dir (default: <os.tmpdir()>/headless-browser-toolkit/probe-<ts>-<pid>)
   --expr JS               JS expression/function to evaluate after waits
   --expr-file FILE        Read the JS expression from a file
   --viewport SPEC         mobile | tablet | desktop | WxH (default: desktop)

@@ -20,9 +20,9 @@
 
 ## 2. 无头环境自身限制
 
-- **中文字体缺失**：WSL 里若没装 `fonts-noto-cjk`，截图会显示方块/回退字体。
-  注意 `getComputedStyle().fontFamily` 仍返回声明值，但实际渲染字体可能不同（曾见到 Arial 回退）。
-  用 `node scripts/check-env.mjs` 检查，安装 `sudo apt-get install -y fonts-noto-cjk`。
+- **中文字体缺失**：Linux/WSL 里若没装 `fonts-noto-cjk`，截图会显示方块/回退字体；Windows 通常自带微软雅黑/宋体，
+  但极简系统镜像可能缺少中文字体。注意 `getComputedStyle().fontFamily` 仍返回声明值，但实际渲染字体可能不同
+  （曾见到 Arial 回退）。用 `node scripts/check-env.mjs` 检查；Linux/WSL 可执行 `sudo apt-get install -y fonts-noto-cjk`。
 - **WebGL 软渲染慢**：依赖 GPU 的 3D/Canvas 页面可能很慢或结果与真机不同。
 - **无 Widevine 等专有编解码器**：受 DRM 保护的音视频站点受限；个别格式解码能力也与真机不同。
 - **headless shell vs 完整 Chromium**：默认 headless 使用 `chromium_headless_shell`；需要新无头模式或某些特性时
@@ -43,8 +43,11 @@
 - WSL 访问公网可能依赖代理/地域，和真机网络环境不同。
 - WSL 访问 Windows 宿主服务、把端口/artifact 暴露给局域网设备，可能需要 WSL 网络模式（NAT vs mirrored）
   与 Windows 防火墙额外放行。
+- Windows 原生运行时首次监听 `0.0.0.0`（如 `serve-artifacts.mjs` 或 `show-trace --host 0.0.0.0`）可能触发 Windows 防火墙
+  放行提示；仅在可信局域网放行，不要暴露到公网。
+- WSL 与 Windows 原生环境的浏览器缓存互不共享（Linux 与 Windows 二进制不同）；`playwright show-trace` / `adb` 等命令需在对应环境执行。
 - 不要把远程调试端口（9222 等）或 artifact 服务暴露到公网。
-- 本地静态服务只能监听本机或局域网；跨设备访问需用 WSL IP / 端口转发，并注意防火墙。
+- 本地静态服务只能监听本机或局域网；跨设备访问需用主机 IP / 端口转发，并注意防火墙。
 
 ## 5. 页面/脚本行为差异导致的误判
 

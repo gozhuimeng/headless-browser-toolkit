@@ -1,13 +1,14 @@
 ---
 name: Headless Browser Toolkit
-description: Headless Chromium toolkit for verifying web pages and userscripts in WSL/Linux without a UI browser — screenshots, DOM/computed-style probing, console and network error summaries, GM_* API shims, CSP fallback, Shadow DOM and CDP touch tests, plus artifact serving for remote devices.
+description: Headless Chromium toolkit for verifying web pages and userscripts in WSL/Linux/Windows without a UI browser — screenshots, DOM/computed-style probing, console and network error summaries, GM_* API shims, CSP fallback, Shadow DOM and CDP touch tests, plus artifact serving for remote devices.
 ---
 
 # Headless Browser Toolkit（无头 Chromium 工具包）
 
-用于在 WSL/Linux 里用无头 Chromium 完成网页与油猴脚本的验证、回归和“远程眼睛”探测。
+用于在 WSL / Linux / Windows 里用无头 Chromium 完成网页与油猴脚本的验证、回归和“远程眼睛”探测。
 本 skill 自带独立依赖（`node_modules/playwright`），不要求业务项目在 `package.json` 里安装 Playwright，
-Chromium 复用用户级缓存 `~/.cache/ms-playwright/`。
+Chromium 复用用户级缓存（Linux/WSL `~/.cache/ms-playwright/`，Windows `%LOCALAPPDATA%\ms-playwright`，
+macOS `~/Library/Caches/ms-playwright/`；可用 `PLAYWRIGHT_BROWSERS_PATH` 覆盖）。
 
 **何时使用：**
 - 验证前端改动的 DOM、计算样式、布局、截图、控制台报错、失败请求。
@@ -25,16 +26,18 @@ Chromium 复用用户级缓存 `~/.cache/ms-playwright/`。
 - 工作目录：以下命令均在 **skill 目录** 下执行（或把 `scripts/...` 换成 skill 的绝对路径）。
 - 依赖：`package.json` 声明 `playwright: ^1.66.0`（非固定版本）；`npm install` **不会**下载浏览器。
   迁移 skill 目录时请一并复制 `node_modules/` 与 `package-lock.json`；若缺失则在 skill 目录执行 `npm install`。
-- 浏览器缓存：`~/.cache/ms-playwright/`（用户级，同用户跨项目共享；可用 `PLAYWRIGHT_BROWSERS_PATH` 改路径）。
+- 浏览器缓存：按平台自动定位（Linux/WSL `~/.cache/ms-playwright/`，Windows `%LOCALAPPDATA%\ms-playwright`，
+  macOS `~/Library/Caches/ms-playwright/`；用户级、同用户跨项目共享；可用 `PLAYWRIGHT_BROWSERS_PATH` 改路径且设置后只查该目录）。
   脚本会自动探测并用 `executablePath` 复用缓存中的 `chromium_headless_shell-*`（优先）或 `chromium-*`，
   所以升级 Playwright 包通常**不会**触发重新下载；只有缺少可用浏览器或手动运行 install 才会下载。
 - 安装浏览器（仅在自检提示缺失或想升级浏览器时执行）：
   - 纯无头：`npx playwright install chromium --only-shell`（约 291MB，足够本 skill 全部功能）
   - 完整 Chromium：`npx playwright install chromium`（额外约 424MB，含 ffmpeg ~5MB）
-  - 系统依赖缺库时：`npx playwright install-deps chromium`（需要 sudo/apt）
-  - 中文字体（避免截图方块字）：`sudo apt-get install -y fonts-noto-cjk`
-- 指定其他浏览器：`--executable /path/to/chrome` 或环境变量 `HBT_EXECUTABLE`。
-- 产物根目录：默认 `/tmp/headless-browser-toolkit/`，可用环境变量 `HBT_ARTIFACT_ROOT` 覆盖。
+  - 系统依赖缺库时（仅 Linux/WSL 可能需要）：`npx playwright install-deps chromium`（需要 sudo/apt）
+  - 中文字体：Linux/WSL 缺少时 `sudo apt-get install -y fonts-noto-cjk`；Windows 通常自带微软雅黑/宋体，`check-env.mjs` 会检查 `%WINDIR%\Fonts`
+- 指定其他浏览器：`--executable /path/to/chrome`（Windows 可为 `C:\...\chrome.exe`）或环境变量 `HBT_EXECUTABLE`。
+- 产物根目录：系统临时目录下的 `headless-browser-toolkit/`（Linux `/tmp/headless-browser-toolkit/`，Windows `%TEMP%\headless-browser-toolkit\`），可用环境变量 `HBT_ARTIFACT_ROOT` 覆盖。
+- Windows 说明：`node scripts/...`、`npm install`、`npx playwright install ...` 在 PowerShell/cmd 中通用；bash 示例的 `\` 续行在 PowerShell 可去掉或改用反引号，`/tmp/...` 可换 `$env:TEMP\...`。WSL 与 Windows 的浏览器二进制缓存不共享，两个环境需各自安装；PowerShell 若拦截 `.ps1` 可改用 `npm.cmd`/`npx.cmd`。
 - 运行前自检：
 
 ```bash
@@ -149,7 +152,7 @@ node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --hos
 ```
 
 启动后打印 JSON（`localUrl`、`lanUrls`、`dir`、`port`），带目录列表、Range 支持（视频拖动）。
-其他设备通过 `lanUrls` 或 WSL IP/端口转发访问。产物可能含页面文本、带 token 的 URL 与截图，只在可信网络使用。
+其他设备通过 `lanUrls` 或 WSL / Windows 主机 IP、端口转发访问（Windows 首次监听 0.0.0.0 可能触发防火墙放行提示）。产物可能含页面文本、带 token 的 URL 与截图，只在可信网络使用。
 
 ---
 
@@ -157,7 +160,7 @@ node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --hos
 
 - **stdout 只输出一个 JSON**（`ok:true|false`）；错误时为 `{ ok:false, error, code:'EUSAGE'|'EFAIL' }`。
 - 退出码：`0` 成功；`1` 运行失败；`2` 参数/用法错误；`124` 超过 `--timeout` 被 watchdog 终止。
-- 默认产物目录：`/tmp/headless-browser-toolkit/<脚本前缀>-<时间戳>-<pid>/`；`--out DIR` 可写到项目内（如 `.artifacts/`）或其他指定位置。
+- 默认产物目录：系统临时目录下的 `headless-browser-toolkit/<脚本前缀>-<时间戳>-<pid>/`（Linux `/tmp/headless-browser-toolkit/`，Windows `%TEMP%\headless-browser-toolkit\`）；`--out DIR` 可写到项目内（如 `.artifacts/`）或其他指定位置。
 - `value` 默认内联上限 8000 字符；超过时写 `<out>/value.json` 并返回 `truncated:true`、`valuePreview`、`valueFile`。
 - diagnostics 只保留摘要与有限条目，不倾倒整页 HTML / 全部日志 / base64 图片。需要大结果时用 `--expr` 自己裁剪返回字段。
 - 所有命令默认 `--timeout 30000`（overall watchdog）、页面 action timeout 5000ms、导航超时不超过 20s；页面可能永久等待，按需调大 `--timeout`。

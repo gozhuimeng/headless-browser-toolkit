@@ -1,6 +1,6 @@
 # Headless Browser Toolkit
 
-一个面向 WSL / Linux 的**无头 Chromium 工具包**，同时是 [OpenCode](https://opencode.ai/) skill：用于验证网页与油猴（userscript）脚本，无需桌面浏览器或图形界面。
+一个面向 WSL / Linux / Windows（macOS 亦可按平台缓存路径使用）的**无头 Chromium 工具包**，同时是 [OpenCode](https://opencode.ai/) skill：用于验证网页与油猴（userscript）脚本，无需桌面浏览器或图形界面。
 
 仓库地址：<https://github.com/gozhuimeng/headless-browser-toolkit>
 
@@ -46,8 +46,13 @@
 
 - **Node.js 20+**（Playwright 1.66 要求 `node >= 20`，推荐使用当前 LTS）
 - 无需在业务项目中安装 Playwright；本仓库有独立的 `package.json`
-- Chromium 由 Playwright 下载到用户级缓存 `~/.cache/ms-playwright/`（或 `PLAYWRIGHT_BROWSERS_PATH` 指定目录），不进入项目目录
-- 中文字体建议安装：`sudo apt-get install -y fonts-noto-cjk`（避免截图出现方块字）
+- Chromium 由 Playwright 下载到用户级缓存，不进入项目目录；脚本会自动探测并复用该缓存：
+  - Linux / WSL：`~/.cache/ms-playwright/`
+  - Windows：`%LOCALAPPDATA%\ms-playwright`（通常是 `C:\Users\<用户名>\AppData\Local\ms-playwright`）
+  - macOS：`~/Library/Caches/ms-playwright/`
+  - 任意平台均可用 `PLAYWRIGHT_BROWSERS_PATH` 覆盖缓存路径
+- 中文字体：Linux / WSL 缺少时执行 `sudo apt-get install -y fonts-noto-cjk`（避免截图出现方块字）；
+  Windows 通常自带微软雅黑 / 宋体，`check-env.mjs` 会自动检查 `%WINDIR%\Fonts` 中的常见中文字体
 
 ## 安装
 
@@ -66,7 +71,7 @@ npx playwright install chromium --only-shell
 # 需要完整 Chromium 时
 npx playwright install chromium
 
-# 缺系统库时（需要 sudo/apt）
+# 缺系统库时（仅 Linux/WSL 可能需要，需要 sudo/apt；Windows/macOS 通常不需要）
 npx playwright install-deps chromium
 ```
 
@@ -76,7 +81,24 @@ npx playwright install-deps chromium
 node scripts/check-env.mjs
 ```
 
-已有 Chromium 缓存时无需重复下载；脚本会自动探测并复用缓存中的 headless shell / Chromium。
+已有 Chromium 缓存时无需重复下载；脚本会自动探测并复用当前平台缓存中的 headless shell / Chromium。
+
+### Windows（PowerShell）说明
+
+`git clone`、`npm install`、`npx playwright install chromium --only-shell` 与各 `node scripts/*.mjs` 命令在 Windows PowerShell / cmd 中同样可用：
+
+```powershell
+git clone https://github.com/gozhuimeng/headless-browser-toolkit.git
+Set-Location headless-browser-toolkit
+npm install
+npx playwright install chromium --only-shell
+node scripts/check-env.mjs
+```
+
+- Windows 不需要 `playwright install-deps`，也没有 `sudo apt-get` 字体安装步骤。
+- 如果 PowerShell 执行策略拦截 `npm.ps1` / `npx.ps1`，可改用 `npm.cmd` / `npx.cmd`。
+- **WSL 与 Windows 的浏览器缓存互不共享**：两个环境需各自执行 `npm install` 和 `npx playwright install chromium --only-shell`；不要把 `PLAYWRIGHT_BROWSERS_PATH` 指向包含另一种平台浏览器二进制的目录。
+- 下文 bash 示例中的 `\` 续行在 PowerShell 中可改为单行或使用反引号 `` ` `` 续行；`/tmp/...` 可替换为 `$env:TEMP\...` 等可写路径。
 
 ## 作为 OpenCode Skill 使用
 
@@ -106,6 +128,16 @@ npm install
 npx playwright install chromium --only-shell   # 如果缓存中还没有浏览器
 ```
 
+Windows（PowerShell）全局安装示例（输出路径以你的 OpenCode 全局 skills 目录为准）：
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\.config\opencode\skills" | Out-Null
+git clone https://github.com/gozhuimeng/headless-browser-toolkit.git "$HOME\.config\opencode\skills\headless-browser-toolkit"
+Set-Location "$HOME\.config\opencode\skills\headless-browser-toolkit"
+npm install
+npx playwright install chromium --only-shell
+```
+
 安装后 OpenCode 会加载 `SKILL.md` 作为该 skill 的使用入口，其中包含决策流程、命令速查、输出约定和库复用示例。更新 skill：
 
 ```bash
@@ -116,7 +148,7 @@ npm install
 
 ## 快速上手
 
-以下命令在仓库（或 skill）目录执行；每个脚本都支持 `--help` 查看完整参数。
+以下命令在仓库（或 skill）目录执行；每个脚本都支持 `--help` 查看完整参数。示例按 bash 语法书写，Windows PowerShell 可参见上方“Windows（PowerShell）说明”。
 
 ### 1. 截图与页面指标
 
@@ -175,12 +207,12 @@ node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --hos
 
 - stdout 输出单个 JSON；成功 `ok:true`，失败 `{ ok:false, error, code:'EUSAGE'|'EFAIL' }`。
 - 退出码：`0` 成功；`1` 运行失败；`2` 参数/用法错误；`124` 超过 `--timeout` 被 watchdog 终止。
-- 默认产物目录：`/tmp/headless-browser-toolkit/<prefix>-<timestamp>-<pid>/`；`--out DIR` 可指定项目内（如 `.artifacts/`）或其他位置。
-- 浏览器复用：自动探测 `~/.cache/ms-playwright/` 中已有的 headless shell / Chromium 并通过 `executablePath` 复用，升级 Playwright 包通常不会触发重新下载。
+- 默认产物目录：系统临时目录下的 `headless-browser-toolkit/<prefix>-<timestamp>-<pid>/`（Linux / WSL 为 `/tmp/headless-browser-toolkit/`，Windows 为 `%TEMP%\headless-browser-toolkit\`）；`--out DIR` 可指定项目内（如 `.artifacts/`）或其他位置。
+- 浏览器复用：自动探测当前平台 Playwright 缓存中已有的 headless shell / Chromium 并通过 `executablePath` 复用，升级 Playwright 包通常不会触发重新下载。
 - 可用环境变量：
   - `HBT_EXECUTABLE`：指定浏览器可执行文件（等价于 `--executable`）
   - `HBT_ARTIFACT_ROOT`：覆盖默认产物根目录
-  - `PLAYWRIGHT_BROWSERS_PATH`：Playwright 浏览器缓存路径
+  - `PLAYWRIGHT_BROWSERS_PATH`：Playwright 浏览器缓存路径（覆盖当前平台默认缓存位置，且设置后只在该目录查找）
 
 ## 自测
 
@@ -188,7 +220,7 @@ node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --hos
 npm run self-check
 ```
 
-覆盖环境自检、截图、页面探测、GM shim 与菜单/剪贴板、CSP 降级、触摸轻点与 CDP 滑动、产物服务与 Range、错误退出码与超时等 12 项用例。
+覆盖环境自检、截图、页面探测、GM shim 与菜单/剪贴板、CSP 降级、触摸轻点与 CDP 滑动、产物服务与 Range、错误退出码与超时、跨平台缓存路径与 Windows 字体检测等 14 项用例。
 
 ## 文档
 
