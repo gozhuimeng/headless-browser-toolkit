@@ -34,7 +34,7 @@ const BOOLEANS = [
 const USAGE = `Usage: node scripts/shot.mjs <url-or-file> [options]
 
 Options:
-  --out DIR              Artifact dir (default: ${'$TMPDIR'}/headless-browser-toolkit/shot-<ts>-<pid>)
+  --out DIR              Artifact dir (default: <os.tmpdir()>/headless-browser-toolkit/shot-<ts>-<pid>)
   --viewport SPEC        mobile | tablet | desktop | WxH (default: desktop)
   --device NAME          Playwright device descriptor (e.g. "iPhone 13")
   --width N --height N   Override viewport size

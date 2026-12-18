@@ -16,10 +16,19 @@ node scripts/check-env.mjs
 - 纯无头验证只需 headless shell：`npx playwright install chromium --only-shell`（约 291MB）。
 - 需要完整 Chromium（新无头模式/更多特性）：`npx playwright install chromium`（额外约 424MB）。
 - Firefox / WebKit：`npx playwright install firefox webkit`（各自额外下载）。
-- 缺系统库：`npx playwright install-deps chromium`（sudo/apt）。
-- 中文字体（截图方块字）：`sudo apt-get install -y fonts-noto-cjk`。
-- 缓存：`~/.cache/ms-playwright/`；清理 `rm -rf ~/.cache/ms-playwright` 后按需重装。
-  其他工具不共享此缓存（Puppeteer 用 `~/.cache/puppeteer`）。CI/容器可用官方镜像 `mcr.microsoft.com/playwright`。
+- 缺系统库：仅 Linux/WSL 可能需要 `npx playwright install-deps chromium`（sudo/apt）；Windows/macOS 通常不需要。
+- 中文字体（截图方块字）：Linux/WSL 缺少时执行 `sudo apt-get install -y fonts-noto-cjk`；
+  Windows 通常自带微软雅黑/宋体，`check-env.mjs` 会检查 `%WINDIR%\Fonts` 常见中文字体；macOS 一般自带中文字体。
+- 缓存（用户级，同用户跨项目共享；`PLAYWRIGHT_BROWSERS_PATH` 可覆盖，设置后只查该目录）：
+  - Linux / WSL：`~/.cache/ms-playwright/`
+  - Windows：`%LOCALAPPDATA%\ms-playwright`（通常是 `C:\Users\<用户名>\AppData\Local\ms-playwright`）
+  - macOS：`~/Library/Caches/ms-playwright/`
+- 清理缓存后按需重装：
+  - Linux / WSL：`rm -rf ~/.cache/ms-playwright`
+  - Windows（PowerShell）：`Remove-Item -Recurse -Force "$env:LOCALAPPDATA\ms-playwright"`
+  - macOS：`rm -rf ~/Library/Caches/ms-playwright`
+  其他工具不共享此缓存。CI/容器可用官方镜像 `mcr.microsoft.com/playwright`。
+- Windows 与 WSL 的浏览器二进制缓存互不共享，两个环境需分别安装；`PLAYWRIGHT_BROWSERS_PATH` 不要混用不同平台的浏览器目录。
 - 升级 Playwright 后 revision 可能变化：`npm update` 本身不下载浏览器；脚本会优先复用缓存中已有可执行文件。
   想更新浏览器时手动执行 install；想固定组合可把 `package.json` 的 `^1.66.0` 改为精确版本并运行 `npm install`。
 
@@ -148,7 +157,7 @@ const context = await browser.newContext({ recordVideo: { dir: 'videos/', size: 
 // context.close() 后视频落盘
 ```
 
-查看 Trace（远程设备访问 WSL 端口）：
+查看 Trace（远程设备访问 WSL / Windows 主机端口）：
 
 ```bash
 npx playwright show-trace --host 0.0.0.0 --port 9323 trace.zip
@@ -159,6 +168,7 @@ npx playwright show-trace --host 0.0.0.0 --port 9323 trace.zip
 
 ```bash
 node scripts/serve-artifacts.mjs /tmp/headless-browser-toolkit --port 8765 --host 0.0.0.0
+# Windows PowerShell 默认产物目录示例：$env:TEMP\headless-browser-toolkit
 ```
 
 安全提示：artifact 可能含页面文本、URL query token、截图；注意脱敏与清理，不要暴露到公网。

@@ -3,7 +3,6 @@
 // Also exported as a library for project-specific Playwright assertions.
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import {
   UsageError,
   applyWaits,
@@ -15,6 +14,7 @@ import {
   flagValue,
   installGmShim,
   installWatchdog,
+  isDirectRun,
   launchBrowser,
   packValue,
   parseCliArgs,
@@ -232,7 +232,7 @@ Core:
   --csp-fallback           GM shim removes CSSStyleSheet.replaceSync and
                            GM_addStyle uses adoptedStyleSheets (CSP fallback test)
   --no-gm-shim             Do not install GM_* shims
-  --out DIR                Artifact dir (default: $TMPDIR/headless-browser-toolkit/userscript-<ts>-<pid>)
+  --out DIR                Artifact dir (default: <os.tmpdir()>/headless-browser-toolkit/userscript-<ts>-<pid>)
   --expr JS                Evaluate after loading script/actions; included as value
   --expr-file FILE         Read JS expression from file
   --max-value-chars N      Inline value limit before writing value.json (default: 8000)
@@ -342,8 +342,7 @@ async function main() {
   }
 }
 
-const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   main().catch((err) => {
     const usage = err instanceof UsageError;
     printJson({ ok: false, error: errorMessage(err), code: usage ? 'EUSAGE' : 'EFAIL' });

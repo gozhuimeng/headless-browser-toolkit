@@ -148,6 +148,23 @@ export function errorMessage(err) {
   return err && err.message ? err.message : String(err);
 }
 
+/** True when the module at metaUrl was executed directly as the CLI entrypoint. */
+export function isDirectRun(metaUrl) {
+  if (!process.argv[1]) return false;
+  const canonical = (p) => {
+    let resolved = path.resolve(p);
+    try {
+      resolved = fs.realpathSync(resolved);
+    } catch {}
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  try {
+    return canonical(fileURLToPath(metaUrl)) === canonical(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Target / output paths
 // ---------------------------------------------------------------------------
@@ -225,9 +242,31 @@ export function getPlaywrightInfo() {
   };
 }
 
+/**
+ * Playwright's per-user browser cache directory for this platform.
+ * - Windows: %LOCALAPPDATA%\ms-playwright (usually %USERPROFILE%\AppData\Local\ms-playwright)
+ * - macOS:   ~/Library/Caches/ms-playwright
+ * - Linux:   ~/.cache/ms-playwright
+ * PLAYWRIGHT_BROWSERS_PATH overrides all platforms.
+ */
+export function getBrowserCacheRoot({
+  platform = process.platform,
+  env = process.env,
+  homedir = os.homedir(),
+} = {}) {
+  if (env.PLAYWRIGHT_BROWSERS_PATH) return env.PLAYWRIGHT_BROWSERS_PATH;
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.join(env.USERPROFILE || homedir, 'AppData', 'Local');
+    return path.join(localAppData, 'ms-playwright');
+  }
+  if (platform === 'darwin') {
+    return path.join(homedir, 'Library', 'Caches', 'ms-playwright');
+  }
+  return path.join(homedir, '.cache', 'ms-playwright');
+}
+
 function browserCacheRoots() {
-  if (process.env.PLAYWRIGHT_BROWSERS_PATH) return [process.env.PLAYWRIGHT_BROWSERS_PATH];
-  return [path.join(os.homedir(), '.cache', 'ms-playwright')];
+  return [getBrowserCacheRoot()];
 }
 
 function findFileInDir(dir, baseNames, maxDepth = 3) {
@@ -313,7 +352,7 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
     browser = await chromium.launch(launchOptions);
   } catch (err) {
     const msg = errorMessage(err);
-    const cacheHint = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), '.cache', 'ms-playwright');
+    const cacheHint = getBrowserCacheRoot();
     const hint =
       `Failed to launch Chromium: ${msg}\n` +
       `Hint: run "cd ${SKILL_DIR} && npx playwright install chromium --only-shell" ` +
@@ -331,6 +370,7 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
     expectedChromiumRevision: expectedRev,
     executablePath: resolved.executablePath || '(playwright default)',
     browserKind: resolved.kind,
+    browserCacheRoot: getBrowserCacheRoot(),
     browserRevision: resolved.revision,
     revisionMatchesPlaywright: resolved.revision ? String(resolved.revision) === String(expectedRev) : null,
   };
@@ -790,7 +830,7 @@ export async function startStaticServer(rootDir, options = {}) {
       }
       let full = path.resolve(root, '.' + pathname);
       const rel = path.relative(root, full);
-      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Forbidden');
         return;

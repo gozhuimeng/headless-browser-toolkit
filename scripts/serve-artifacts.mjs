@@ -17,11 +17,11 @@ import {
 const USAGE = `Usage: node scripts/serve-artifacts.mjs [DIR] [options]
 
 Serves files (with directory listing) so another device can view screenshots,
-traces, videos or JSON artifacts. Defaults to serving /tmp/headless-browser-toolkit.
+traces, videos or JSON artifacts. Defaults to serving ${ARTIFACT_ROOT}.
 
 Options:
   --dir DIR        Directory to serve (same as positional DIR)
-  --host HOST      Bind address (default: 0.0.0.0, reachable from LAN/WSL host)
+  --host HOST      Bind address (default: 0.0.0.0, reachable from LAN/WSL/Windows host)
   --port N         Port (default: 8765; use 0 for a random free port)
   --quiet          Suppress startup banner on stderr (JSON info still printed)
   --help           Show this help
@@ -90,6 +90,7 @@ async function main() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  if (process.platform === 'win32') process.on('SIGBREAK', shutdown);
 }
 
 main().catch((err) => {
