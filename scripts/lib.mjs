@@ -32,12 +32,56 @@ export function isWatchdogTriggered() {
   return watchdogTriggered;
 }
 
-function removeTempRoot(dir) {
+function tryRemoveTempRoot(dir) {
   try {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   } catch {}
-  playwrightTempRoots.delete(dir);
+  if (fs.existsSync(dir)) {
+    try {
+      fs.rmdirSync(dir);
+    } catch {}
+  }
+  if (!fs.existsSync(dir)) {
+    playwrightTempRoots.delete(dir);
+    return true;
+  }
+  return false;
 }
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Retry deleting a Playwright temp root until handles are released.
+ * On Windows, Chromium can hold the root directory briefly after browser.close();
+ * keep the root tracked until it is actually gone so a later cleanup pass can retry.
+ */
+async function cleanupTempRoot(dir, maxMs = 2000) {
+  const deadline = Date.now() + maxMs;
+  for (;;) {
+    if (!fs.existsSync(dir)) {
+      playwrightTempRoots.delete(dir);
+      return true;
+    }
+    if (tryRemoveTempRoot(dir)) return true;
+    if (Date.now() >= deadline) return false;
+    await delay(100);
+  }
+}
+
+async function cleanupAllTempRoots(maxMs = 1000) {
+  const deadline = Date.now() + maxMs;
+  while (playwrightTempRoots.size) {
+    for (const dir of [...playwrightTempRoots]) tryRemoveTempRoot(dir);
+    if (!playwrightTempRoots.size || Date.now() >= deadline) break;
+    await delay(100);
+  }
+}
+
+function cleanupAllTempRootsSync() {
+  for (const dir of [...playwrightTempRoots]) tryRemoveTempRoot(dir);
+}
+
+process.once('exit', cleanupAllTempRootsSync);
 
 let launchEnvTail = Promise.resolve();
 
@@ -181,7 +225,7 @@ export function installWatchdog(ms, label = 'command') {
         fs.rmdirSync(dir);
       } catch {}
     }
-    for (const dir of [...playwrightTempRoots]) removeTempRoot(dir);
+    cleanupAllTempRootsSync();
     process.stdout.write(
       JSON.stringify({ ok: false, error: `${label} timed out after ${ms}ms`, code: 'ETIMEOUT' }) + '\n'
     );
@@ -189,9 +233,10 @@ export function installWatchdog(ms, label = 'command') {
   };
   const timer = setTimeout(() => {
     watchdogTriggered = true;
-    // Close live browsers briefly so Chromium releases locked profile files on Windows,
-    // then clean temp roots and exit. A hard deadline guarantees exit even if close hangs.
-    const hardTimer = setTimeout(finish, 2000);
+    // Close live browsers so Chromium releases locked profile files on Windows,
+    // retry temp-root deletion until handles are released, then exit.
+    // A hard deadline guarantees exit even if close/cleanup hangs.
+    const hardTimer = setTimeout(finish, 3500);
     const browsers = [...activeBrowsers];
     Promise.all(
       browsers.map(async (browser) => {
@@ -199,13 +244,14 @@ export function installWatchdog(ms, label = 'command') {
           await Promise.race([
             browser.close().catch(() => {}),
             new Promise((resolve) => {
-              const t = setTimeout(resolve, 1200);
+              const t = setTimeout(resolve, 2500);
               t.unref?.();
             }),
           ]);
         } catch {}
       })
     )
+      .then(() => cleanupAllTempRoots(1000))
       .catch(() => {})
       .finally(() => {
         clearTimeout(hardTimer);
@@ -429,7 +475,7 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
   try {
     browser = await withIsolatedTempEnv(tempRoot, () => chromium.launch(launchOptions));
   } catch (err) {
-    removeTempRoot(tempRoot);
+    await cleanupTempRoot(tempRoot, 1000);
     const msg = errorMessage(err);
     const cacheHint = getBrowserCacheRoot();
     const hint =
@@ -442,18 +488,19 @@ export async function launchBrowser({ executable, headless = true, args } = {}) 
   }
 
   const originalClose = browser.close.bind(browser);
-  let cleanedUp = false;
+  let cleanupPromise = null;
   const cleanup = () => {
-    if (cleanedUp) return;
-    cleanedUp = true;
-    activeBrowsers.delete(browser);
-    removeTempRoot(tempRoot);
+    if (!cleanupPromise) {
+      activeBrowsers.delete(browser);
+      cleanupPromise = cleanupTempRoot(tempRoot, 2000);
+    }
+    return cleanupPromise;
   };
   browser.close = async (...closeArgs) => {
     try {
       return await originalClose(...closeArgs);
     } finally {
-      cleanup();
+      await cleanup();
     }
   };
   activeBrowsers.add(browser);
