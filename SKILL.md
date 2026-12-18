@@ -1,5 +1,5 @@
 ---
-name: Headless Browser Toolkit
+name: headless-browser-toolkit
 description: Headless Chromium toolkit for verifying web pages and userscripts in WSL/Linux/Windows without a UI browser — screenshots, DOM/computed-style probing, console and network error summaries, GM_* API shims, CSP fallback, Shadow DOM and CDP touch tests, plus artifact serving for remote devices.
 ---
 
@@ -45,7 +45,7 @@ node scripts/check-env.mjs
 ```
 
 输出 JSON 包含 Node 版本、Playwright 版本及期望 revision、缓存中浏览器及大小、CJK 字体、安装命令提示。
-`ok:false` 时退出码为 1。自测整套工具：`node tests/smoke.mjs`（或 `npm run self-check`，约 8 秒，需已缓存浏览器）。
+`ok:false` 时退出码为 1。自测整套工具：`node tests/smoke.mjs`（或 `npm run self-check`，约 8–15 秒，Windows 实测约 12 秒，需已缓存浏览器）。
 
 ---
 
@@ -136,11 +136,13 @@ node scripts/userscript-check.mjs --script ./dist/my.user.js \
 
 **GM shim 提供：** `GM_getValue` / `GM_setValue`（内存 `window.__gmStore`）、`GM_deleteValue` / `GM_listValues`、
 `GM_setClipboard`（写入 `window.__gmClipboard`）、`GM_registerMenuCommand`（存入 `window.__gmMenu = [{name, fn, accessKey}]`）、
-`GM_addStyle`（普通模式追加 `<style>`；`--csp-fallback` 用 `adoptedStyleSheets`，`window.__gmStyleCount` 计数）。
+`GM_addStyle`（普通模式追加 `<style>`；`--csp-fallback` 用 `adoptedStyleSheets`，`window.__gmStyleCount` 仅统计 `GM_addStyle` 调用次数——脚本走 constructed stylesheet 路径时为 0 属正常）。
 触发菜单命令可在 `--expr` 中调用 `window.__gmMenu.find(m => m.name === '...')?.fn()`。
 
 > 已知注意点：严格 CSP 下脚本探测 `<style>` 会导致 `addScriptTag` 抛出包含 `Content Security Policy` 的 evaluation error；
 > `userscript-check` 默认忽略该错误后继续等待/求值。若脚本自身确实因 CSP 失败，用 `--wait-for` 或 `--expr` 断言 UI/状态确认。
+> 该探针还可能在 `diagnostics.consoleErrors` 留下 1 条 CSP 违规摘要（`pageErrors` 仍应为空）；这是预期噪声，
+> 断言以 UI/样式状态与 `pageErrors` 为准。
 > `--csp-fallback` 会删除 `replaceSync`，只用于该降级用例；普通用例不要加。
 > 测试模板：`templates/fixture-csp.html`（请通过 `--fixture` 用 http 提供，不要 `file://`）。
 
@@ -196,8 +198,22 @@ await browser.close();
 await server.close();
 ```
 
+Windows 下模块路径必须是 `file://` URL（Node ESM 不接受裸 `C:\...` 作为 import 路径，否则会报 `ERR_UNSUPPORTED_ESM_URL_SCHEME`）：
+
+```js
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+const skillDir = 'C:\\Users\\you\\.config\\opencode\\skills\\headless-browser-toolkit';
+const { launchBrowser, createPage, installGmShim, startStaticServer, touchDrag, readGmState } =
+  await import(pathToFileURL(path.join(skillDir, 'scripts', 'lib.mjs')).href);
+const { injectUserscriptSource } = await import(
+  pathToFileURL(path.join(skillDir, 'scripts', 'userscript-check.mjs')).href
+);
+// 也可以直接静态 import 'file:///C:/Users/you/.../scripts/lib.mjs'（路径中的空格/中文需 URL 编码）
+```
+
 常用导出（均来自 `scripts/lib.mjs`，除非注明）：
-- 启动/页面：`launchBrowser`、`resolveBrowserExecutable`、`getPlaywrightInfo`、`createPage`、`buildContextOptions`、`resolveViewport`、`navigate`、`applyWaits`、`installWatchdog`、`chromium`、`devices`、`loadPlaywright`。
+- 启动/页面：`launchBrowser`、`resolveBrowserExecutable`、`executableNamesForPlatform`、`getBrowserCacheRoot`、`getPlaywrightInfo`、`createPage`、`buildContextOptions`、`resolveViewport`、`navigate`、`applyWaits`、`installWatchdog`、`chromium`、`devices`、`loadPlaywright`。
 - 诊断/数据：`attachDiagnostics`、`collectPageMetrics`、`takeScreenshot`、`packValue`、`readGmState`。
 - GM/服务：`gmShimFactory`、`installGmShim`、`startStaticServer`、`injectUserscriptSource`（来自 `userscript-check.mjs`）、`runUserscriptCheck`（来自 `userscript-check.mjs`）。
 - 触摸：`touchDrag(page, { from:{x,y}, to:{x,y}, steps, holdMs, stepDelayMs })`、`touchTap(page, x, y)`、`parsePoint`、`parseTouchDragSpec`。

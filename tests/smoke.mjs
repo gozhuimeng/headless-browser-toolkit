@@ -6,7 +6,12 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { startStaticServer, resolveOutDir, getBrowserCacheRoot } from '../scripts/lib.mjs';
+import {
+  startStaticServer,
+  resolveOutDir,
+  getBrowserCacheRoot,
+  executableNamesForPlatform,
+} from '../scripts/lib.mjs';
 import { detectCjkFonts } from '../scripts/check-env.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -17,6 +22,7 @@ const artifacts = path.join(tmp, 'out');
 const results = [];
 let server = null;
 let serverProc = null;
+const initialHbtTempDirs = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('hbt-pw-')).sort();
 
 async function runCli(name, args, options = {}) {
   const { stdout, stderr } = await execFileAsync(process.execPath, [scriptPath(name), ...args], {
@@ -28,13 +34,14 @@ async function runCli(name, args, options = {}) {
   return { json: JSON.parse(stdout), stderr };
 }
 
-async function runCliFails(name, args, expectedCode, timeout = 60000) {
+async function runCliFails(name, args, expectedCode, timeout = 60000, options = {}) {
   let err;
   try {
     await execFileAsync(process.execPath, [scriptPath(name), ...args], {
       cwd: skillDir,
       timeout,
       maxBuffer: 16 * 1024 * 1024,
+      ...options,
     });
   } catch (e) {
     err = e;
@@ -42,6 +49,12 @@ async function runCliFails(name, args, expectedCode, timeout = 60000) {
   assert.ok(err, `${name} should fail`);
   assert.equal(err.code, expectedCode, `exit code of ${name}`);
   return { json: JSON.parse(err.stdout) };
+}
+
+function listTempLaunchDirs() {
+  return fs.readdirSync(os.tmpdir())
+    .filter((name) => /^(hbt-pw-|playwright_chromiumdev_profile-|playwright-artifacts-)/.test(name))
+    .sort();
 }
 
 async function test(name, fn) {
@@ -398,6 +411,7 @@ try {
     const zeroViewport = await runCliFails('shot.mjs', [path.join(fixtureDir, 'index.html'), '--viewport', '0x0'], 2);
     assert.equal(zeroViewport.json.code, 'EUSAGE');
 
+    const tempBefore = listTempLaunchDirs();
     const kicked = await runCliFails('shot.mjs', [
       path.join(fixtureDir, 'index.html'),
       '--wait-ms', '5000',
@@ -406,8 +420,9 @@ try {
     ], 124, 10000);
     assert.equal(kicked.json.code, 'ETIMEOUT');
     assert.equal(kicked.json.ok, false);
+    assert.deepEqual(listTempLaunchDirs(), tempBefore);
 
-    // Watchdog timeout with default artifacts must not leave an empty run directory.
+    // Watchdog timeout with default artifacts must not leave empty run/Playwright temp dirs.
     const defaultRoot = path.join(os.tmpdir(), 'headless-browser-toolkit');
     const listDefault = () => (fs.existsSync(defaultRoot) ? fs.readdirSync(defaultRoot).sort() : []);
     const before = listDefault();
@@ -418,9 +433,24 @@ try {
     ], 124, 10000);
     assert.equal(kickedDefault.json.code, 'ETIMEOUT');
     assert.deepEqual(listDefault(), before);
+    assert.deepEqual(listTempLaunchDirs(), tempBefore);
   });
 
-  await test('lib: default artifacts go under /tmp/headless-browser-toolkit and can be cleaned up', async () => {
+  await test('cache isolation: empty cache fails cleanly and leaves no temp dirs', async () => {
+    const emptyCache = path.join(tmp, 'empty-browsers');
+    fs.mkdirSync(emptyCache, { recursive: true });
+    const tempBefore = listTempLaunchDirs();
+    const failed = await runCliFails('shot.mjs', [path.join(fixtureDir, 'index.html')], 1, 30000, {
+      env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: emptyCache },
+    });
+    assert.equal(failed.json.ok, false);
+    assert.equal(failed.json.code, 'EFAIL');
+    assert.match(failed.json.error, /Executable doesn't exist at/);
+    assert.deepEqual(fs.readdirSync(emptyCache), []);
+    assert.deepEqual(listTempLaunchDirs(), tempBefore);
+  });
+
+  await test('lib: default artifacts go under os.tmpdir()/headless-browser-toolkit and can be cleaned up', async () => {
     const dir = resolveOutDir(undefined, { prefix: 'smoke' });
     try {
       assert.ok(dir.startsWith(path.join(os.tmpdir(), 'headless-browser-toolkit')));
@@ -455,6 +485,26 @@ try {
     );
   });
 
+  await test('artifacts: relative HBT_ARTIFACT_ROOT resolves to an absolute path', async () => {
+    const { json } = await runCli('shot.mjs', [path.join(fixtureDir, 'index.html')], {
+      cwd: tmp,
+      env: { ...process.env, HBT_ARTIFACT_ROOT: 'rel-artifacts' },
+    });
+    assert.equal(json.ok, true);
+    assert.ok(path.isAbsolute(json.artifactsDir));
+    assert.ok(json.artifactsDir.startsWith(path.join(tmp, 'rel-artifacts') + path.sep));
+    assert.ok(fs.existsSync(json.screenshot.path));
+  });
+
+  await test('lib: Windows legacy headless-shell executable name is supported', async () => {
+    const win = executableNamesForPlatform('win32');
+    assert.ok(win.shell.includes('chrome-headless-shell.exe'));
+    assert.ok(win.shell.includes('headless_shell.exe'));
+    assert.ok(win.chromium.includes('chrome.exe'));
+    const linux = executableNamesForPlatform('linux');
+    assert.deepEqual(linux.shell, ['chrome-headless-shell']);
+  });
+
   await test('check-env: Windows CJK font detection branch', async () => {
     const fakeWin = path.join(tmp, 'fake-windows');
     const fontsDir = path.join(fakeWin, 'Fonts');
@@ -468,6 +518,11 @@ try {
     assert.ok(found.families.includes('Microsoft YaHei'));
     assert.ok(found.families.includes('SimSun'));
     assert.equal(found.source, fontsDir);
+  });
+
+  await test('cleanup: no hbt-pw temp roots remain after all runs', async () => {
+    const after = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('hbt-pw-')).sort();
+    assert.deepEqual(after, initialHbtTempDirs);
   });
   success = results.every((r) => r.ok);
 } finally {
