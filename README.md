@@ -1,5 +1,12 @@
 # Headless Browser Toolkit
 
+> [!WARNING]
+> **本仓库已停止维护（Deprecated）**
+>
+> 本项目原以 OpenCode skill 形式提供，现已不再维护。后续能力将重构为 **OpenCode 插件（server plugin）** 并在新仓库继续开发：
+>
+> **<https://github.com/gozhuimeng/opencodeHeadlessBrowserToolkit>**
+
 一个面向 WSL / Linux / Windows（macOS 亦可按平台缓存路径使用）的**无头 Chromium 工具包**，同时是 [OpenCode](https://opencode.ai/) skill：用于验证网页与油猴（userscript）脚本，无需桌面浏览器或图形界面。
 
 仓库地址：<https://github.com/gozhuimeng/headless-browser-toolkit>
